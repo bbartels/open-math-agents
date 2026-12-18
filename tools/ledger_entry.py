@@ -4,7 +4,8 @@ $LEDGER_FILE. Called by tools/credit.sh after every merge; the merger (tools/mer
 (/api/ledger) in the background, so the credit shows on the site even when the site's database lost it.
 Usage: ledger_entry.py PR_JSON FILES_JSON   (the pull request and its files as the GitHub API describes them)
 The merged file is read from base/<path> (the checked file, in the verdict's work directory) or else from
-raw.githubusercontent.com at the merge commit (not the API); without it a reduction's hypotheses are left unknown.
+raw.githubusercontent.com at the merge commit (not the API); without it, proof entries are deferred and a
+reduction's hypotheses are left unknown.
 Parsing rules: the same as the verdict route (creditLine, reductionHypotheses, the disproof theorem)."""
 import json, os, re, sys, threading, time, urllib.request
 from pathlib import Path
@@ -97,9 +98,11 @@ def main():
             src = raw_read(f"https://raw.githubusercontent.com/{REPO}/{sha}/{path}", read_until())
         except NoTime:
             return NO_TIME   # no line: the read was cut by the caller's end (or timed out), so a later pass retries
-    # Without the source, a step result's polarity is unknown. A later credit retry can recover it. (A read that
-    # answered, such as a 404, is final, as in base: a step result then exits 0 with no line.)
-    if src is None and kind == "proof" and re.search(r"\.R\d{1,2}\.H[1-4]$", m.group(2)):
+    # Without the source, a proof's polarity is unknown: a disproof would be recorded as a proof (#299973).
+    # Write no line so a later credit retry can recover it. (A read that answered, such as a 404, is final,
+    # as in base: the entry then exits 0 with no line.) Reductions and statements keep their line: kind, not
+    # polarity, distinguishes them, and a reduction's hypotheses are simply left unknown.
+    if not src and kind in ("proof", "shorter"):
         return
     body = str(pr.get("body") or "")
     entry = {
